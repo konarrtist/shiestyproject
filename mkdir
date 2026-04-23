@@ -1,0 +1,12 @@
+// You can define your User interface here or import it
+export interface MyUser {
+    id: string;
+    username: string;
+    // Add other fields you use (e.g., email, rank, etc.)
+}
+
+declare global {
+  namespace Express {
+    interface User extends MyUser {}
+  }
+}

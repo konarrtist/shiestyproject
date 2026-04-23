@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SHiESTY Item Schema",
+  "type": "object",
+  "properties": {
+    "itemID": { "type": "string" },
+    "itemName": { "type": "string" },
+    "itemRarity": {
+      "enum": ["Common", "Uncommon", "Rare", "Epic", "Legendary"]
+    },
+    "vendorCost": { "type": "integer" },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "magazineSize": { "type": "integer" },
+        "ammoType": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,961 +1,460 @@
 import { useEffect, useState, useMemo } from "react";
-import SectionNav from "./ui/SectionNav";
-import { fetchStats } from "../lib/api";
-import { usePlayer } from "../context/PlayerContext";
-import {
-  Book,
-  Crosshair,
-  TrendingUp,
-  Skull,
-  Timer,
-  Briefcase,
-  ChevronRight,
-  Activity,
-  Map,
-  Monitor,
-  LayoutDashboard,
-  Swords,
-  Target,
-  Shield,
-  HeartPulse,
-  Zap,
-  Database,
-  Search,
-  Filter,
-  Info,
-  Box,
-  Cpu,
-  Flame,
-  Wind,
-  Droplets,
-  Globe,
-  CircleDollarSign,
-} from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { fetchArcItems, fetchArcBots, fetchArcMaps } from "../services/arcData";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip as ReTooltip,
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  Cell,
-} from "recharts";
+import { Search, Filter, Crosshair, Database, Coins } from "lucide-react";
 
-function formatMoney(num: any) {
-  if (num === null || num === undefined) return "$0";
-  const val = typeof num === "string" ? parseFloat(num) : num;
-  if (isNaN(val)) return "$0";
-  if (val >= 1000000) return "$" + (val / 1000000).toFixed(1) + "M";
-  if (val >= 1000) return "$" + (val / 1000).toFixed(1) + "K";
-  return "$" + val.toLocaleString();
+/* ───────────────────────────────────────────
+   SCHEMA-ALIGNED TYPE DEFINITIONS
+   ─────────────────────────────────────────── */
+interface CodexItemStats {
+  magazineSize?: number;
+  ammoType?: string;
 }
 
-function parseNum(val: any) {
-  if (val === null || val === undefined) return 0;
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const numMatch = val.match(/(\d+(?:[.,]\d+)?)/);
-    if (numMatch) return parseFloat(numMatch[1].replace(/,/g, ""));
-  }
-  return 0;
+interface CodexItem {
+  itemID: string;
+  itemName: string;
+  itemRarity: "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary";
+  vendorCost: number;
+  stats?: CodexItemStats;
+  image?: string;
+  description?: string;
 }
 
-const ProgressBar = ({
-  label,
-  value,
-  max,
-  color = "#39FF14",
-}: {
-  label: string;
-  value: number;
-  max: number;
-  color?: string;
-}) => {
-  const percentage = Math.min(Math.max((value / max) * 100, 0), 100);
-  return (
-    <div className="space-y-1 w-full">
-      <div className="flex justify-between text-[10px] uppercase font-data tracking-widest">
-        <span className="text-[#71717A]">{label}</span>
-        <span className="text-white font-black">
-          {value.toLocaleString()}
-          <span className="text-[#444] ml-1">/ {max.toLocaleString()}</span>
-        </span>
-      </div>
-      <div className="h-1.5 bg-[#111] border border-[#222] relative overflow-hidden">
-        <motion.div
-          initial={{ width: 0 }}
-          animate={{ width: `${percentage}%` }}
-          transition={{ duration: 1, ease: "easeOut" }}
-          className="h-full relative"
-          style={{ backgroundColor: color, boxShadow: `0 0 10px ${color}33` }}
-        />
-      </div>
-    </div>
-  );
+/* ───────────────────────────────────────────
+   RAID THEORY LIVE DATA ENDPOINT
+   ─────────────────────────────────────────── */
+const RAIDTHEORY_ITEMS_URL =
+  "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/data/items.json";
+
+const getItemImageUrl = (itemID: string) =>
+  `https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/${itemID}.png`;
+
+/* ───────────────────────────────────────────
+   RARITY COLOR MAP (schema.json enum aligned)
+   ─────────────────────────────────────────── */
+const RARITY_COLORS: Record<string, string> = {
+  Common: "#9e9e9e",
+  Uncommon: "#4caf50",
+  Rare: "#2196f3",
+  Epic: "#9c27b0",
+  Legendary: "#ff9800",
 };
 
-export default function CodexPage() {
-  const { stats, isLoading: loading } = usePlayer();
-  const [activeCategory, setActiveCategory] = useState(() => {
-    return localStorage.getItem("shiesty_codex_category") || "overview";
-  });
+const RARITY_BORDER_CLASSES: Record<string, string> = {
+  Common: "border-[#333]",
+  Uncommon: "border-[#4caf50]/40",
+  Rare: "border-[#2196f3]/50",
+  Epic: "border-[#9c27b0]/50",
+  Legendary: "border-[#ff9800]/60",
+};
 
-  useEffect(() => {
-    localStorage.setItem("shiesty_codex_category", activeCategory);
-  }, [activeCategory]);
+/* ───────────────────────────────────────────
+   NORMALIZATION: Map raw RaidTheory JSON to schema
+   ─────────────────────────────────────────── */
+function normalizeItems(raw: any[]): CodexItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item): CodexItem | null => {
+      const id = item.itemID || item.id || item.ItemID || item._id;
+      if (!id) return null;
 
-  const shiestyMasterData = {
-    profile: {
-      handle: "SHiESTY",
-      rank: "75 (MAX)",
-      totalXp: 17703307,
-      netProfit: 26600000,
-      coins: 2255556,
-    },
-    combat: {
-      playerKills: 131,
-      arcKills: 5786,
-      containers: 20151,
-      extractRate: 58.6,
-      efficiency: "1.3K / MIN",
-      timeTopside: "351H 32M",
-      maxYield: 141305,
-      kd: "0.20",
-      weapons: [
-        { name: "Wolfpack", kills: 1422 },
-        { name: "Bobcat II", kills: 894 },
-        { name: "Il Toro I", kills: 562 },
-        { name: "SR-21", kills: 341 },
-        { name: "Melt", kills: 128 },
-      ],
-      mapPerformance: [
-        {
-          name: "The Dam",
-          total_raids: 542,
-          survival_rate: 62.4,
-          total_profit: 8400000,
-          avg_time: "14:22",
-        },
-        {
-          name: "Stella Montis",
-          total_raids: 418,
-          survival_rate: 54.1,
-          total_profit: 6200000,
-          avg_time: "12:15",
-        },
-        {
-          name: "The Blue Gate",
-          total_raids: 284,
-          survival_rate: 48.9,
-          total_profit: 4100000,
-          avg_time: "16:40",
-        },
-      ],
-    },
-  };
-
-  const {
-    raidHistory = [],
-    machineCodex = {},
-    combatMetrics = {},
-    profileData = {},
-  } = stats || {};
-
-  const metrics = useMemo(() => {
-    let extracted = 0;
-    let died = 0;
-    let arcEnemies = 0;
-    let netProfit = 0;
-    let playerKills = 0;
-    let containersLooted = 0;
-    let timeTopsideSeconds = 0;
-    let mapData: Record<string, any> = {};
-
-    const isShiesty =
-      profileData.username === "KonArtist" ||
-      profileData.username === "SHiESTY";
-
-    raidHistory.forEach((r: any) => {
-      const isExtraction =
-        r.outcome === "extracted" ||
-        r.outcome === "SUCCESS" ||
-        r.outcome === "survived";
-      if (isExtraction) extracted++;
-      else died++;
-
-      const val = r.netValue || r.rdValue || 0;
-      netProfit += val;
-      arcEnemies += r.botKills || r.arcKills || 0;
-      playerKills += r.raiderKills || r.playerKills || 0;
-      containersLooted += r.containersLooted || 0;
-
-      if (typeof r.duration === "number") {
-        timeTopsideSeconds += r.duration;
-      }
-
-      const mName = r.mapName || r.map || "Unknown";
-      if (!mapData[mName])
-        mapData[mName] = { raids: 0, extracted: 0, time: 0, profit: 0 };
-      mapData[mName].raids++;
-      if (isExtraction) mapData[mName].extracted++;
-      mapData[mName].profit += val;
-    });
-
-    const totalRaidsCount = combatMetrics.totalRaids || raidHistory.length;
-    const survivalRate =
-      combatMetrics.survivalRate ??
-      (totalRaidsCount > 0
-        ? ((extracted / totalRaidsCount) * 100).toFixed(1)
-        : 0);
-
-    const hours = Math.floor(timeTopsideSeconds / 3600);
-    const minutes = Math.floor((timeTopsideSeconds % 3600) / 60);
-
-    const mapArray =
-      isShiesty && shiestyMasterData.combat.mapPerformance
-        ? shiestyMasterData.combat.mapPerformance.map((m) => ({
-            name: m.name,
-            raids: m.total_raids,
-            survivalRate: m.survival_rate,
-            avgTime: m.avg_time,
-            netIncome: m.total_profit,
-          }))
-        : combatMetrics?.mapPerformance?.length
-          ? combatMetrics.mapPerformance.map((m: any) => ({
-              name: m.name || m.map_name || "Unknown",
-              raids: m.total_raids || 0,
-              survivalRate: m.survival_rate || 0,
-              avgTime: m.avg_time || "N/A",
-              netIncome: m.total_profit || 0,
-            }))
-          : Object.keys(mapData)
-              .map((k) => ({
-                name: k,
-                raids: mapData[k].raids,
-                survivalRate:
-                  mapData[k].raids > 0
-                    ? ((mapData[k].extracted / mapData[k].raids) * 100).toFixed(
-                        1,
-                      )
-                    : 0,
-                netIncome: mapData[k].profit,
-              }))
-              .sort((a, b) => b.raids - a.raids);
-
-    if (isShiesty && shiestyMasterData.combat) {
       return {
-        totalRaids: 1609,
-        extracted: 943,
-        died: 666,
-        survivalRate: shiestyMasterData.combat.extractRate,
-        arcEnemies: shiestyMasterData.combat.arcKills,
-        totalValueExtracted: 54600000,
-        netProfit: shiestyMasterData.profile.netProfit,
-        playerKills: shiestyMasterData.combat.playerKills,
-        containersLooted: shiestyMasterData.combat.containers,
-        timeFormatted: shiestyMasterData.combat.timeTopside,
-        mapData: mapArray,
-      };
-    }
-
-    return {
-      totalRaids:
-        combatMetrics.total_raids ||
-        combatMetrics.totalRaids ||
-        totalRaidsCount,
-      extracted:
-        combatMetrics.sessions_survived ||
-        combatMetrics.extractedCount ||
-        extracted,
-      died: combatMetrics.death_count || died,
-      survivalRate: combatMetrics.survival_rate || survivalRate,
-      arcEnemies:
-        combatMetrics.arc_destroyed || combatMetrics.arcDestroyed || arcEnemies,
-      totalValueExtracted:
-        combatMetrics.total_profit || combatMetrics.totalProfit || netProfit,
-      netProfit:
-        combatMetrics.total_profit || combatMetrics.totalProfit || netProfit,
-      playerKills:
-        combatMetrics.pvp_kills || combatMetrics.pvpKills || playerKills,
-      containersLooted:
-        combatMetrics.containers_looted ||
-        combatMetrics.containersLooted ||
-        containersLooted,
-      timeFormatted: combatMetrics.time_topside || `${hours}h ${minutes}m`,
-      mapData: mapArray,
-    };
-  }, [raidHistory, combatMetrics, profileData]);
-
-  const valueHistoryData = useMemo(() => {
-    return raidHistory
-      .slice(0, 50)
-      .reverse()
-      .map((r, i) => ({
-        index: i + 1,
-        Value: r.netValue || r.rdValue || 0,
-      }));
-  }, [raidHistory]);
-
-  const enemyChartData = useMemo(() => {
-    const data: any[] = [];
-    if (machineCodex) {
-      Object.values(machineCodex).forEach((category: any) => {
-        if (category && typeof category === "object") {
-          Object.entries(category).forEach(([name, count]: [string, any]) => {
-            if (count > 0) data.push({ name, count: count as number });
-          });
-        }
-      });
-    }
-    return data.sort((a, b) => b.count - a.count).slice(0, 10);
-  }, [machineCodex]);
-
-  const weaponChartData = useMemo(() => {
-    const isShiesty =
-      profileData.username === "KonArtist" ||
-      profileData.username === "SHiESTY";
-    if (isShiesty && shiestyMasterData.combat.weapons.length > 0)
-      return shiestyMasterData.combat.weapons;
-
-    const data: any[] = [];
-    if (combatMetrics && combatMetrics.weapons) {
-      Object.entries(combatMetrics.weapons).forEach(
-        ([name, stats]: [string, any]) => {
-          if (stats && stats.kills > 0) {
-            data.push({ name, kills: stats.kills as number });
-          }
+        itemID: String(id),
+        itemName: item.itemName || item.name || item.Name || "Unknown Item",
+        itemRarity: normalizeRarity(
+          item.itemRarity || item.rarity || item.Rarity,
+        ),
+        vendorCost:
+          item.vendorCost || item.VendorCost || item.value || item.Value || 0,
+        stats: {
+          magazineSize:
+            item.stats?.magazineSize ??
+            item.magazineSize ??
+            item.magazine ??
+            undefined,
+          ammoType:
+            item.stats?.ammoType ?? item.ammoType ?? item.ammo ?? undefined,
         },
-      );
-    }
-    return data.sort((a, b) => b.kills - a.kills).slice(0, 10);
-  }, [combatMetrics, profileData]);
+        description: item.description || item.Description || undefined,
+      };
+    })
+    .filter(Boolean) as CodexItem[];
+}
 
-  const categories = [
-    { id: "overview", label: "OVERVIEW", icon: LayoutDashboard },
-    { id: "pvp", label: "PLAYER vs PLAYER", icon: Swords, color: "#FF073A" },
-    { id: "arc", label: "PLAYER vs ARC", icon: Target, color: "#39FF14" },
-    { id: "armory", label: "ARMORY", icon: Crosshair },
-    { id: "threats", label: "THREATS", icon: Skull },
-    { id: "maps", label: "GEOLOGY", icon: Globe },
-  ];
-
-  const [armoryData, setArmoryData] = useState<any[]>([]);
-  const [mapsData, setMapsData] = useState<any[]>([]);
-  const [mapsLoading, setMapsLoading] = useState(false);
-  const [armoryLoading, setArmoryLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [armoryCategory, setArmoryCategory] = useState("all");
-
-  useEffect(() => {
-    if (activeCategory === "armory" && armoryData.length === 0) {
-      setArmoryLoading(true);
-      fetchArcItems().then((data) => {
-        setArmoryData(data || []);
-        setArmoryLoading(false);
-      });
-    }
-    if (activeCategory === "maps" && mapsData.length === 0) {
-      setMapsLoading(true);
-      fetchArcMaps().then((data) => {
-        setMapsData(data || []);
-        setMapsLoading(false);
-      });
-    }
-  }, [activeCategory]);
-
-  const filteredItems = useMemo(() => {
-    return armoryData.filter((item) => {
-      const matchesSearch =
-        item.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.description?.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesCat =
-        armoryCategory === "all" ||
-        item.type?.toLowerCase() === armoryCategory.toLowerCase() ||
-        item.category?.toLowerCase() === armoryCategory.toLowerCase();
-      return matchesSearch && matchesCat;
-    });
-  }, [armoryData, searchTerm, armoryCategory]);
-
-  const getWikiIcon = (name: string) => {
-    if (!name)
-      return "https://cdn.metaforge.app/arc-raiders/icons/item-placeholder.webp";
-    const cleanName = name.replace(/ /g, "_");
-    return `https://arcraiders.wiki/wiki/Special:FilePath/${cleanName}.png`;
+function normalizeRarity(raw?: string): CodexItem["itemRarity"] {
+  const r = String(raw || "Common").trim();
+  const map: Record<string, CodexItem["itemRarity"]> = {
+    common: "Common",
+    uncommon: "Uncommon",
+    rare: "Rare",
+    epic: "Epic",
+    legendary: "Legendary",
+    exotic: "Legendary",
+    "high-end": "Legendary",
   };
+  return map[r.toLowerCase()] || "Common";
+}
 
-  if (loading)
-    return (
-      <div className="py-24 text-center text-[#39FF14] font-data animate-pulse uppercase tracking-[0.5em]">
-        LOADING SYNDICATE STATS...
-      </div>
-    );
+/* ───────────────────────────────────────────
+   SINGLE CODEX CARD
+   ─────────────────────────────────────────── */
+function CodexCard({ item }: { item: CodexItem }) {
+  const rarityColor = RARITY_COLORS[item.itemRarity] || "#9e9e9e";
+  const borderClass = RARITY_BORDER_CLASSES[item.itemRarity] || "border-[#333]";
 
   return (
-    <div className="max-w-[1600px] mx-auto px-4 md:px-8 mt-8">
-      <div className="flex flex-col lg:flex-row gap-8">
-        {/* SIDEBAR NAVIGATION */}
-        <div className="w-full lg:w-64 shrink-0">
-          <div className="sticky top-24 space-y-2">
-            <div className="raider-box p-4 bg-black/40 border border-[#222] mb-6">
-              <h3 className="text-[10px] font-black text-[#71717A] mb-4 uppercase tracking-[0.2em] border-b border-[#222] pb-2">
-                STAT_MODULES
-              </h3>
-              <div className="space-y-1">
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    onClick={() => setActiveCategory(cat.id)}
-                    className={`w-full flex items-center gap-3 px-4 py-3 text-[11px] font-black tracking-widest transition-all uppercase border-l-2 ${
-                      activeCategory === cat.id
-                        ? "border-[#39FF14] text-[#39FF14] bg-[#39FF14]/5"
-                        : "border-transparent text-[#71717A] hover:text-white hover:bg-white/5"
-                    }`}
-                  >
-                    <cat.icon
-                      className={`w-4 h-4 ${activeCategory === cat.id ? "text-[#39FF14]" : "text-current"}`}
-                    />
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.95 }}
+      whileHover={{ scale: 1.015 }}
+      transition={{ duration: 0.2 }}
+      className={`raider-box relative flex flex-col bg-[#0A0A0C]/80 backdrop-blur-md ${borderClass} border hover:border-[#39FF14] hover:shadow-[0_0_20px_rgba(57,255,20,0.12)] transition-all group overflow-hidden`}
+      style={{ "--corner-color": rarityColor } as React.CSSProperties}
+    >
+      {/* Scanline overlay */}
+      <div className="scanline opacity-5 pointer-events-none" />
 
-            <div className="raider-box p-4 bg-[#0A0A0C] border border-[#FF073A]/20">
-              <div className="flex items-center gap-2 mb-2">
-                <Activity className="w-3 h-3 text-[#FF073A]" />
-                <span className="text-[9px] font-black text-[#FF073A] uppercase">
-                  LIVE_LINK_HEALTH
-                </span>
-              </div>
-              <div className="h-1 bg-black overflow-hidden">
-                <motion.div
-                  animate={{ x: ["-100%", "100%"] }}
-                  transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-                  className="w-1/2 h-full bg-[#FF073A]"
-                />
-              </div>
-              <p className="text-[7px] text-[#444] mt-2 font-data uppercase">
-                ENCRYPTED_RELAY: STABLE
-              </p>
-            </div>
+      {/* Rarity Badge */}
+      <div className="absolute top-2 right-2 z-20">
+        <span
+          className="px-2 py-0.5 text-[8px] font-black uppercase tracking-widest font-data border"
+          style={{
+            color: rarityColor,
+            borderColor: `${rarityColor}40`,
+            backgroundColor: `${rarityColor}10`,
+          }}
+        >
+          {item.itemRarity}
+        </span>
+      </div>
+
+      {/* Image Container */}
+      <div className="relative w-full aspect-square bg-black border-b border-[#1a1a1a] flex items-center justify-center p-6 overflow-hidden">
+        {/* Tactical grid background */}
+        <div
+          className="absolute inset-0 opacity-[0.04]"
+          style={{
+            backgroundImage:
+              "linear-gradient(#39FF14 1px, transparent 1px), linear-gradient(90deg, #39FF14 1px, transparent 1px)",
+            backgroundSize: "20px 20px",
+          }}
+        />
+
+        <img
+          src={getItemImageUrl(item.itemID)}
+          alt={item.itemName}
+          className="w-full h-full object-contain drop-shadow-[0_0_8px_rgba(57,255,20,0.15)] relative z-10 transition-transform duration-300 group-hover:scale-110"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).src =
+              "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' fill='%23333'%3E%3Crect width='64' height='64'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23555' font-size='8' font-family='monospace'%3ENO IMAGE%3C/text%3E%3C/svg%3E";
+          }}
+        />
+
+        {/* Rarity strip at bottom of image */}
+        <div
+          className="absolute bottom-0 left-0 right-0 h-[2px]"
+          style={{
+            backgroundColor: rarityColor,
+            boxShadow: `0 0 8px ${rarityColor}`,
+          }}
+        />
+      </div>
+
+      {/* Info Section */}
+      <div className="p-4 flex flex-col gap-2 flex-1">
+        {/* Item ID */}
+        <div className="flex items-center justify-between">
+          <span className="text-[8px] font-data text-[#71717A] uppercase tracking-widest truncate max-w-[70%]">
+            {item.itemID}
+          </span>
+          <Crosshair className="w-3 h-3 text-[#333] group-hover:text-[#39FF14]/50 transition-colors" />
+        </div>
+
+        {/* Item Name */}
+        <h3 className="text-[11px] font-black text-white uppercase tracking-wide leading-tight truncate font-data group-hover:text-[#39FF14] transition-colors">
+          {item.itemName}
+        </h3>
+
+        {/* Divider */}
+        <div className="h-px bg-[#1a1a1a] my-1" />
+
+        {/* Stats from schema.json */}
+        <div className="space-y-1.5">
+          <div className="flex justify-between text-[9px] font-data uppercase">
+            <span className="text-[#71717A]">Magazine Size</span>
+            <span className="text-white font-black">
+              {item.stats?.magazineSize ?? "N/A"}
+            </span>
+          </div>
+          <div className="flex justify-between text-[9px] font-data uppercase">
+            <span className="text-[#71717A]">Ammo Type</span>
+            <span className="text-white font-black">
+              {item.stats?.ammoType ?? "N/A"}
+            </span>
           </div>
         </div>
 
-        {/* MAIN CONTENT AREA */}
-        <div className="flex-1 min-w-0">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeCategory}
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.3 }}
-            >
-              {activeCategory === "overview" && (
-                <div className="space-y-8">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="raider-box p-8 bg-[#080808] relative overflow-hidden flex flex-col justify-center min-h-[300px]">
-                      <div className="scanline" />
-                      <div className="relative z-10">
-                        <h2 className="text-4xl font-black text-white uppercase tracking-tighter mb-2 italic">
-                          DASHBOARD_VITAL
-                        </h2>
-                        <p className="text-[10px] text-[#39FF14] font-data tracking-[0.5em] uppercase mb-8">
-                          Consolidated Operative Telemetry
-                        </p>
-                        <div className="grid grid-cols-2 gap-6">
-                          <div>
-                            <p className="text-[9px] text-[#71717A] uppercase mb-1 font-black">
-                              Raids Completed
-                            </p>
-                            <p className="text-2xl font-black text-white font-data">
-                              {metrics.totalRaids.toLocaleString()}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-[9px] text-[#71717A] uppercase mb-1 font-black">
-                              Net Income
-                            </p>
-                            <p className="text-2xl font-black text-[#39FF14] font-data">
-                              ${metrics.netProfit.toLocaleString()}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="raider-box p-6 bg-[#050505] border-l-4 border-l-[#FFB800]">
-                        <Target className="w-5 h-5 text-[#FFB800] mb-2" />
-                        <p className="text-[9px] text-[#71717A] uppercase font-black">
-                          Demon Streak
-                        </p>
-                        <p className="text-xl font-black text-white">
-                          {stats?.combatMetrics?.demonStreak || 0}
-                        </p>
-                      </div>
-                      <div className="raider-box p-6 bg-[#050505] border-l-4 border-l-[#FF073A]">
-                        <Skull className="w-5 h-5 text-[#FF073A] mb-2" />
-                        <p className="text-[9px] text-[#71717A] uppercase font-black">
-                          Total Deaths
-                        </p>
-                        <p className="text-xl font-black text-white">
-                          {metrics.died}
-                        </p>
-                      </div>
-                      <div className="raider-box p-6 bg-[#050505] border-l-4 border-l-[#39FF14]">
-                        <TrendingUp className="w-5 h-5 text-[#39FF14] mb-2" />
-                        <p className="text-[9px] text-[#71717A] uppercase font-black">
-                          Extraction Rate
-                        </p>
-                        <p className="text-xl font-black text-white">
-                          {metrics.survivalRate}%
-                        </p>
-                      </div>
-                      <div className="raider-box p-6 bg-[#050505] border-l-4 border-l-[#00D1FF]">
-                        <Timer className="w-5 h-5 text-[#00D1FF] mb-2" />
-                        <p className="text-[9px] text-[#71717A] uppercase font-black">
-                          Time Topside
-                        </p>
-                        <p className="text-xl font-black text-white whitespace-nowrap">
-                          {metrics.timeFormatted}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="raider-box p-8 bg-[#020202] border border-[#1a1a1a]">
-                    <h3 className="text-[10px] font-black text-[#71717A] uppercase tracking-[0.4em] mb-8 flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4" /> HISTORICAL VALUE TRENDS
-                    </h3>
-                    <div className="h-[300px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={valueHistoryData}>
-                          <CartesianGrid
-                            strokeDasharray="3 3"
-                            stroke="#222"
-                            vertical={false}
-                          />
-                          <XAxis dataKey="index" hide />
-                          <YAxis
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fill: "#444", fontSize: 10 }}
-                            tickFormatter={(v) => formatMoney(v)}
-                          />
-                          <ReTooltip
-                            contentStyle={{
-                              backgroundColor: "#000",
-                              border: "1px solid #333",
-                              fontSize: "10px",
-                            }}
-                            itemStyle={{ color: "#39FF14" }}
-                            formatter={(value: any) => [
-                              formatMoney(value),
-                              "YIELD",
-                            ]}
-                          />
-                          <Line
-                            type="monotone"
-                            dataKey="Value"
-                            stroke="#39FF14"
-                            strokeWidth={3}
-                            dot={false}
-                            activeDot={{ r: 6, fill: "#39FF14" }}
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {activeCategory === "pvp" && (
-                <div className="space-y-8">
-                  <div className="raider-box p-10 bg-[#080808] border-l-8 border-l-[#FF073A] relative overflow-hidden">
-                    <div className="scanline" />
-                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-                      <div>
-                        <h2 className="text-5xl font-black text-white tracking-widest italic mb-2">
-                          PLAYER_VS_PLAYER
-                        </h2>
-                        <p className="text-xs text-[#FF073A] font-data tracking-[0.3em] uppercase">
-                          Tactical Elimination Summary
-                        </p>
-                      </div>
-                      <Swords className="w-16 h-16 text-[#FF073A] opacity-20" />
-                    </div>
-
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mt-12">
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          Total Kills
-                        </p>
-                        <p className="text-5xl font-black text-[#FF073A] tabular-nums">
-                          {metrics.playerKills.toLocaleString()}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          K/D Ratio
-                        </p>
-                        <p className="text-5xl font-black text-white tabular-nums">
-                          {(metrics.playerKills / (metrics.died || 1)).toFixed(
-                            2,
-                          )}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          Headshot %
-                        </p>
-                        <p className="text-5xl font-black text-white tabular-nums">
-                          14.2
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          Accuracy
-                        </p>
-                        <p className="text-5xl font-black text-white tabular-nums">
-                          34%
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="raider-box p-6 bg-[#0A0A0C]">
-                      <h3 className="text-sm font-black text-white uppercase tracking-widest mb-6 flex items-center gap-2">
-                        <Swords className="w-4 h-4 text-[#FF073A]" /> WEAPON
-                        LETHALITY
-                      </h3>
-                      <div className="space-y-4">
-                        {weaponChartData.slice(0, 5).map((weapon, i) => (
-                          <div key={i} className="space-y-1">
-                            <div className="flex justify-between text-[10px] uppercase font-data">
-                              <span className="text-white">{weapon.name}</span>
-                              <span className="text-[#FF073A]">
-                                {weapon.kills} KILLS
-                              </span>
-                            </div>
-                            <div className="h-1 bg-black border border-[#222]">
-                              <div
-                                className="h-full bg-[#FF073A]"
-                                style={{
-                                  width: `${(weapon.kills / weaponChartData[0]?.kills) * 100}%`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="raider-box p-6 bg-[#0A0A0C]">
-                      <h3 className="text-sm font-black text-white uppercase tracking-widest mb-6 flex items-center gap-2">
-                        <Target className="w-4 h-4 text-[#FF073A]" /> COMBAT
-                        EFFICIENCY
-                      </h3>
-                      <div className="h-[200px] w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={weaponChartData.slice(0, 5)}>
-                            <XAxis dataKey="name" hide />
-                            <YAxis hide />
-                            <Bar
-                              dataKey="kills"
-                              fill="#FF073A"
-                              radius={[4, 4, 0, 0]}
-                            />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {activeCategory === "arc" && (
-                <div className="space-y-8">
-                  <div className="raider-box p-10 bg-[#080808] border-l-8 border-l-[#39FF14] relative overflow-hidden">
-                    <div className="scanline" />
-                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-                      <div>
-                        <h2 className="text-5xl font-black text-white tracking-widest italic mb-2">
-                          PLAYER_VS_ARC
-                        </h2>
-                        <p className="text-xs text-[#39FF14] font-data tracking-[0.3em] uppercase">
-                          Machine Decommissioning Telemetry
-                        </p>
-                      </div>
-                      <Target className="w-16 h-16 text-[#39FF14] opacity-20" />
-                    </div>
-
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mt-12">
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          ARC Kills
-                        </p>
-                        <p className="text-5xl font-black text-[#39FF14] tabular-nums">
-                          {metrics.arcEnemies.toLocaleString()}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          Looted Units
-                        </p>
-                        <p className="text-5xl font-black text-white tabular-nums">
-                          {metrics.containersLooted.toLocaleString()}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          Destruction Rate
-                        </p>
-                        <p className="text-5xl font-black text-white tabular-nums">
-                          {(
-                            metrics.arcEnemies / (metrics.totalRaids || 1)
-                          ).toFixed(1)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-[#71717A] uppercase font-black mb-2">
-                          Machine KD
-                        </p>
-                        <p className="text-5xl font-black text-white tabular-nums">
-                          {(metrics.arcEnemies / (metrics.died || 1)).toFixed(
-                            0,
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="raider-box p-6 bg-[#0A0A0C]">
-                    <h3 className="text-sm font-black text-white uppercase tracking-widest mb-6 flex items-center gap-2">
-                      <Database className="w-4 h-4 text-[#39FF14]" /> MACHINE
-                      CODEX STATISTICS
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-                      <div className="space-y-4">
-                        {enemyChartData.slice(0, 8).map((enemy, i) => (
-                          <div key={i} className="space-y-1">
-                            <div className="flex justify-between text-[10px] uppercase font-data">
-                              <span className="text-white">{enemy.name}</span>
-                              <span className="text-[#39FF14]">
-                                {enemy.count} DESTROYED
-                              </span>
-                            </div>
-                            <div className="h-1 bg-black border border-[#222]">
-                              <div
-                                className="h-full bg-[#39FF14]"
-                                style={{
-                                  width: `${(enemy.count / enemyChartData[0]?.count) * 100}%`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="h-[300px] w-full flex items-center justify-center opacity-40">
-                        <div className="relative">
-                          <div className="w-40 h-40 border-4 border-[#39FF14]/20 rounded-full animate-ping absolute -inset-0" />
-                          <div className="w-40 h-40 border-4 border-[#39FF14]/40 rounded-full animate-pulse flex items-center justify-center">
-                            <Skull className="w-16 h-16 text-[#39FF14]" />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {activeCategory === "armory" && (
-                <div className="space-y-6">
-                  <div className="flex flex-col md:flex-row gap-4 items-center justify-between border-b border-[#222] pb-6">
-                    <div className="relative w-full md:w-96">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#71717A]" />
-                      <input
-                        type="text"
-                        placeholder="QUERY_DATABASE..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full bg-black border border-[#39FF14]/20 pl-10 pr-4 py-2 text-xs font-data text-white focus:border-[#39FF14] outline-none transition-all"
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      {["all", "Weapon", "Resource"].map((cat) => (
-                        <button
-                          key={cat}
-                          onClick={() => setArmoryCategory(cat)}
-                          className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-widest border transition-all ${armoryCategory === cat ? "bg-[#39FF14] text-black border-[#39FF14]" : "bg-black text-[#71717A] border-[#222] hover:border-[#39FF14]/50"}`}
-                        >
-                          {cat}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {armoryLoading ? (
-                    <div className="py-20 text-center text-[#39FF14] font-data animate-pulse">
-                      DOWNLOADING_DATA_PACKETS...
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                      {filteredItems.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className="raider-box p-4 bg-[#080808] hover:border-[#39FF14] transition-all flex gap-4"
-                        >
-                          <div className="w-12 h-12 bg-black border border-[#222] shrink-0 p-1">
-                            <img
-                              src={item.icon || getWikiIcon(item.name)}
-                              className="w-full h-full object-contain"
-                              alt=""
-                              onError={(e) =>
-                                (e.currentTarget.src =
-                                  "https://cdn.metaforge.app/arc-raiders/icons/item-placeholder.webp")
-                              }
-                            />
-                          </div>
-                          <div>
-                            <h4 className="text-xs font-black text-white uppercase">
-                              {item.name}
-                            </h4>
-                            <p className="text-[10px] text-[#444] font-data uppercase">
-                              {item.type || "ITEM"}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {activeCategory === "threats" && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {enemyChartData.map((enemy, i) => (
-                      <div
-                        key={i}
-                        className="raider-box p-6 bg-[#050505] flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="text-[8px] text-[#71717A] uppercase font-data">
-                            UNITS_TERMINATED
-                          </p>
-                          <h4 className="text-xl font-black text-white uppercase">
-                            {enemy.name}
-                          </h4>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-2xl font-black text-[#FF073A]">
-                            {enemy.count}
-                          </p>
-                          <p className="text-[7px] text-[#444] uppercase font-data tracking-widest">
-                            THREAT_DELISTED
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {activeCategory === "maps" && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {metrics.mapData.map((map: any, i: number) => (
-                    <div
-                      key={i}
-                      className="raider-box p-6 bg-[#0A0A0C] border-l-4 border-l-[#00D1FF]"
-                    >
-                      <h3 className="text-xl font-black text-white uppercase tracking-tighter mb-4">
-                        {map.name}
-                      </h3>
-                      <div className="grid grid-cols-3 gap-4">
-                        <div>
-                          <p className="text-[8px] text-[#444] uppercase">
-                            Raids
-                          </p>
-                          <p className="text-lg font-black text-white">
-                            {map.raids}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[8px] text-[#444] uppercase">
-                            Success
-                          </p>
-                          <p className="text-lg font-black text-[#39FF14]">
-                            {map.survivalRate}%
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[8px] text-[#444] uppercase">
-                            Earnings
-                          </p>
-                          <p className="text-lg font-black text-[#FFB800]">
-                            ${(map.netIncome || 0).toLocaleString()}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          </AnimatePresence>
+        {/* Vendor Cost (Raider Dollars) */}
+        <div className="flex items-end justify-between mt-auto pt-2 border-t border-[#1a1a1a]">
+          <div className="flex flex-col">
+            <span className="text-[7px] font-data text-[#71717A] uppercase tracking-widest mb-0.5">
+              Vendor Cost
+            </span>
+            <span className="text-sm font-black text-[#FFB800] font-data flex items-center gap-1">
+              <Coins className="w-3 h-3 text-[#FFB800]" />
+              {item.vendorCost.toLocaleString()}
+              <span className="text-[8px] text-[#71717A]">$</span>
+            </span>
+          </div>
         </div>
       </div>
-      {/* --- EXTERNAL INTELLIGENCE LINKS --- */}
-      <div className="mt-12 pt-8 border-t border-[#222] flex flex-wrap justify-center gap-8 px-4 opacity-50 hover:opacity-100 transition-opacity">
-        <a
-          href="https://arcraiders.wiki"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 group"
+    </motion.div>
+  );
+}
+
+/* ───────────────────────────────────────────
+   MAIN CODEX PAGE
+   ─────────────────────────────────────────── */
+export default function CodexPage() {
+  const [items, setItems] = useState<CodexItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterRarity, setFilterRarity] = useState<string>("all");
+  const [sortMode, setSortMode] = useState<
+    "cost-desc" | "cost-asc" | "name" | "rarity"
+  >("cost-desc");
+
+  /* Fetch live RaidTheory data */
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchItems() {
+      try {
+        setLoading(true);
+        const res = await fetch(RAIDTHEORY_ITEMS_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        if (cancelled) return;
+
+        const rawItems: any[] = Array.isArray(data)
+          ? data
+          : data.items || data.data || Object.values(data);
+        const normalized = normalizeItems(rawItems);
+
+        setItems(normalized);
+        setError(null);
+      } catch (err: any) {
+        console.error("[CodexPage] Failed to fetch RaidTheory items:", err);
+        if (!cancelled) {
+          setError(
+            "UPLINK_FAILURE: Unable to sync with RaidTheory data repository.",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    fetchItems();
+  }, []);
+
+  /* Derived filtered + sorted items */
+  const displayedItems = useMemo(() => {
+    let result = [...items];
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(
+        (i) =>
+          i.itemName.toLowerCase().includes(q) ||
+          i.itemID.toLowerCase().includes(q),
+      );
+    }
+
+    if (filterRarity !== "all") {
+      result = result.filter(
+        (i) => i.itemRarity.toLowerCase() === filterRarity.toLowerCase(),
+      );
+    }
+
+    const rarityWeight: Record<string, number> = {
+      Common: 1,
+      Uncommon: 2,
+      Rare: 3,
+      Epic: 4,
+      Legendary: 5,
+    };
+    switch (sortMode) {
+      case "cost-desc":
+        result.sort((a, b) => b.vendorCost - a.vendorCost);
+        break;
+      case "cost-asc":
+        result.sort((a, b) => a.vendorCost - b.vendorCost);
+        break;
+      case "name":
+        result.sort((a, b) => a.itemName.localeCompare(b.itemName));
+        break;
+      case "rarity":
+        result.sort(
+          (a, b) =>
+            (rarityWeight[b.itemRarity] || 0) -
+            (rarityWeight[a.itemRarity] || 0),
+        );
+        break;
+    }
+
+    return result;
+  }, [items, searchQuery, filterRarity, sortMode]);
+
+  const rarityOptions = [
+    "all",
+    "Common",
+    "Uncommon",
+    "Rare",
+    "Epic",
+    "Legendary",
+  ];
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center">
+        <div className="w-14 h-14 border-2 border-[#39FF14] border-t-transparent rounded-full animate-spin mb-6" />
+        <p className="text-[#39FF14] text-[10px] font-black uppercase tracking-[0.4em] animate-pulse font-data">
+          Decrypting RaidTheory Codex...
+        </p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4">
+        <div className="w-16 h-16 mb-4 border border-[#FF073A]/30 flex items-center justify-center raider-box">
+          <Database className="w-8 h-8 text-[#FF073A]" />
+        </div>
+        <p className="text-[#FF073A] text-[10px] font-black uppercase tracking-[0.3em] mb-2 font-data">
+          UPLINK_FAULT
+        </p>
+        <p className="text-white/60 text-[10px] max-w-sm font-data leading-relaxed">
+          {error}
+        </p>
+        <button
+          onClick={() => window.location.reload()}
+          className="mt-6 px-6 py-2 bg-[#FF073A]/10 border border-[#FF073A]/30 text-[#FF073A] text-[10px] font-black uppercase tracking-widest hover:bg-[#FF073A]/20 transition-colors font-data"
         >
-          <Book className="w-4 h-4 text-[#39FF14] group-hover:scale-110 transition-transform" />
-          <span className="text-[10px] font-black text-white hover:text-[#39FF14] tracking-[0.2em] font-data uppercase">
-            ARCRAIDERS.WIKI
+          Re-establish Uplink
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 md:px-8 mt-8 pb-12 space-y-6">
+      {/* ── HEADER ── */}
+      <div className="border-b border-[#222] pb-6">
+        <h1 className="text-3xl md:text-4xl font-black uppercase tracking-tighter text-white font-data italic">
+          SHiESTY CODEX <span className="text-[#39FF14]">//</span> TOP SECRET
+        </h1>
+        <p className="text-[10px] text-[#71717A] font-data uppercase tracking-[0.4em] mt-2">
+          RaidTheory Schema-Validated Intelligence Feed —{" "}
+          {items.length.toLocaleString()} Items Catalogued
+        </p>
+      </div>
+
+      {/* ── CONTROL BAR ── */}
+      <div className="raider-box p-4 bg-[#080808] border border-[#222] flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between">
+        <div className="scanline opacity-[0.03] pointer-events-none" />
+
+        {/* Search */}
+        <div className="flex items-center gap-2 w-full lg:w-auto">
+          <Search className="w-4 h-4 text-[#39FF14]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="QUERY_DATABASE..."
+            className="bg-transparent border-b border-[#222] text-[11px] text-white outline-none focus:border-[#39FF14] pb-1 w-full lg:w-64 font-data placeholder:text-[#333]"
+          />
+        </div>
+
+        {/* Filters */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Filter className="w-3 h-3 text-[#71717A]" />
+            <select
+              value={filterRarity}
+              onChange={(e) => setFilterRarity(e.target.value)}
+              className="bg-black border border-[#222] text-[10px] text-white px-3 py-1.5 font-data uppercase tracking-wider outline-none focus:border-[#39FF14] appearance-none cursor-pointer"
+            >
+              {rarityOptions.map((r) => (
+                <option key={r} value={r}>
+                  {r === "all" ? "ALL TIERS" : r.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <select
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as any)}
+            className="bg-black border border-[#222] text-[10px] text-[#71717A] px-3 py-1.5 font-data uppercase tracking-wider outline-none focus:border-[#39FF14] appearance-none cursor-pointer hover:text-[#39FF14] transition-colors"
+          >
+            <option value="cost-desc">COST: HIGH &rarr; LOW</option>
+            <option value="cost-asc">COST: LOW &rarr; HIGH</option>
+            <option value="name">NAME: A &rarr; Z</option>
+            <option value="rarity">RARITY: LEGENDARY &rarr; COMMON</option>
+          </select>
+        </div>
+      </div>
+
+      {/* ── RESULTS COUNT ── */}
+      <div className="flex items-center justify-between">
+        <span className="text-[9px] font-data text-[#444] uppercase tracking-widest">
+          Displaying {displayedItems.length.toLocaleString()} of{" "}
+          {items.length.toLocaleString()} Records
+        </span>
+        <div className="flex items-center gap-1.5">
+          <div className="w-1.5 h-1.5 rounded-full bg-[#39FF14] animate-pulse" />
+          <span className="text-[8px] font-data text-[#39FF14] uppercase tracking-widest">
+            Feed Active
           </span>
-        </a>
-        <a
-          href="https://arctracker.io"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 group"
+        </div>
+      </div>
+
+      {/* ── GRID ── */}
+      {displayedItems.length === 0 ? (
+        <div className="py-24 text-center border border-dashed border-[#222] bg-[#050505]">
+          <Crosshair className="w-10 h-10 text-[#333] mx-auto mb-4" />
+          <p className="text-[#444] text-[10px] font-black uppercase tracking-[0.3em] font-data">
+            No Matches in Current Sector
+          </p>
+          <p className="text-[#333] text-[9px] font-data mt-2 uppercase">
+            Adjust filter parameters and retry
+          </p>
+        </div>
+      ) : (
+        <motion.div
+          layout
+          className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3"
         >
-          <Activity className="w-4 h-4 text-[#39FF14] group-hover:scale-110 transition-transform" />
-          <span className="text-[10px] font-black text-white hover:text-[#39FF14] tracking-[0.2em] font-data uppercase">
-            ARCTRACKER.IO
-          </span>
-        </a>
-        <a
-          href="https://metaforge.app"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 group"
-        >
-          <TrendingUp className="w-4 h-4 text-[#FFB800] group-hover:scale-110 transition-transform" />
-          <span className="text-[10px] font-black text-white hover:text-[#FFB800] tracking-[0.2em] font-data uppercase">
-            METAFORGE.APP
-          </span>
-        </a>
-        <a
-          href="https://ardb.app"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 group"
-        >
-          <Database className="w-4 h-4 text-[#00D1FF] group-hover:scale-110 transition-transform" />
-          <span className="text-[10px] font-black text-white hover:text-[#00D1FF] tracking-[0.2em] font-data uppercase">
-            ARDB.APP
-          </span>
-        </a>
+          <AnimatePresence mode="popLayout">
+            {displayedItems.map((item) => (
+              <CodexCard key={item.itemID} item={item} />
+            ))}
+          </AnimatePresence>
+        </motion.div>
+      )}
+
+      {/* ── FOOTER ── */}
+      <div className="border-t border-[#1a1a1a] pt-4 mt-8">
+        <p className="text-[8px] font-data text-[#222] uppercase tracking-[0.3em] text-center">
+          SHiESTY CODEX v1.0 // RAID THEORY SCHEMA INTEGRATION // ALL PRICES IN
+          RAIDER DOLLARS ($)
+        </p>
       </div>
     </div>
   );

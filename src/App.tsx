@@ -11,17 +11,18 @@ import CodexPage from "./components/CodexPage";
 import SettingsPage from "./components/SettingsPage";
 import EventsPage from "./components/EventsPage";
 import IntroPage from "./components/IntroPage";
+import MarketplaceTradingHub from "./components/MarketplaceTradingHub";
 import { RaiderBackdrop } from "./components/RaiderBackdrop";
 import { PlayerProvider } from "./context/PlayerContext";
 import "./intro.css";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState("dashboard");
   const [showIntro, setShowIntro] = useState(true);
 
   // Check if intro was already shown in this session
   useEffect(() => {
-    const introShown = sessionStorage.getItem('intro_complete');
+    const introShown = sessionStorage.getItem("intro_complete");
     if (introShown) {
       setShowIntro(false);
     }
@@ -29,31 +30,33 @@ export default function App() {
 
   const handleIntroComplete = () => {
     setShowIntro(false);
-    sessionStorage.setItem('intro_complete', 'true');
+    sessionStorage.setItem("intro_complete", "true");
   };
 
   const renderPage = () => {
     switch (activeTab) {
-      case 'dashboard':
+      case "dashboard":
         return <DashboardPage setActiveTab={setActiveTab} />;
-      case 'raids':
+      case "raids":
         return <RaidsPage />;
-      case 'stash':
+      case "stash":
         return <ItemsPage />;
-      case 'store':
+      case "store":
         return <StorePage />;
-      case 'reputation':
+      case "reputation":
         return <ReputationPage />;
-      case 'trials':
+      case "trials":
         return <TrialsLeaderboardPage />;
-      case 'members':
+      case "members":
         return <MemberListPage />;
-      case 'codex':
+      case "codex":
         return <CodexPage />;
-      case 'events':
+      case "events":
         return <EventsPage />;
-      case 'settings':
+      case "settings":
         return <SettingsPage />;
+      case "tradinghub":
+        return <MarketplaceTradingHub />;
       default:
         return <DashboardPage setActiveTab={setActiveTab} />;
     }
@@ -68,13 +71,10 @@ export default function App() {
         ) : (
           <>
             <Header activeTab={activeTab} setActiveTab={setActiveTab} />
-            <main className="pb-20">
-              {renderPage()}
-            </main>
+            <main className="pb-20">{renderPage()}</main>
           </>
         )}
       </div>
     </PlayerProvider>
   );
 }
-

@@ -17,15 +17,19 @@ export async function fetchAllSyncData() {
   return {
     trades: await fetchGitHubData("trades.json"),
     bots: await fetchGitHubData("bots.json"),
-    items: await fetchGitHubData("data/items.json"),
-    weaponMods: await fetchGitHubData("data/weapon_mods.json"),
+    items: await fetchGitHubData("items/all_items.json"),
+    hideout: await fetchGitHubData("hideout/hideout_modules.json"),
+    traders: await fetchGitHubData("traders/traders.json"),
+    quests: await fetchGitHubData("quests/quests.json"),
   };
 }
 
 export async function fetchRaidTheoryItems() {
-  return await fetchGitHubData("data/items.json");
+  return await fetchGitHubData("items/all_items.json");
 }
 
 export async function fetchWeaponMods() {
-  return (await fetchGitHubData("data/weapon_mods.json")) || {};
+  // weapon_mods.json no longer exists in the restructured repo.
+  // Weapon mod data is now inside individual item files or via arcdata.mahcks.com
+  return {};
 }

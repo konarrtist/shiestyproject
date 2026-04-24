@@ -13,7 +13,7 @@ import { usePlayer } from "../context/PlayerContext";
 const NAV_TABS = [
   { key: "dashboard", label: "DASHBOARD" },
   { key: "store", label: "MARKETPLACE" },
-  { key: "raids", label: "RAID HISTORY" },
+  { key: "tradinghub", label: "TRADING HUB" },
   { key: "events", label: "WORLD STATUS" },
   { key: "stash", label: "STASH VAULT" },
   { key: "trials", label: "TRIALS" },

@@ -1,7 +1,38 @@
-# Fix Plan — COMPLETE
+# TODO: Integrate MarketplaceTradingHub
 
-1. ✅ **ecosystem.config.js** — Changed `shiesty-raiders` entry from `script: 'npm' / args: 'start'` to `script: 'tsx' / args: 'server.ts'`. Switched `exec_mode` from `'cluster'` to `'fork'` and `instances` to `1` so PM2 tracks a single stable process instead of restarting endlessly.
-2. ✅ **server.ts** — Converted `import { createViteServer } from "vite"` to dynamic `await import('vite')` inside the dev-only block so production does not require the `vite` module at startup.
-3. ✅ **server.ts** — Updated all ArcTracker proxy calls (`arcProxy`, `/api/public-store`) to send `Authorization: Bearer ${key}` instead of `X-User-Key`, matching the ArcTracker API docs.
-4. ✅ **server.ts** — Removed duplicate request-logging middleware.
-5. ✅ **bot.ts** — Updated MongoDB fallback URI to the provided Atlas cluster string.
+## Step 1: Wire up Navigation
+
+- [x] Add `tradinghub` route in `App.tsx`
+- [x] Add "TRADING HUB" nav link in `Header.tsx`
+
+## Step 2: Refactor MarketplaceTradingHub.tsx
+
+- [x] Keep RaidTheory mock data as catalog/browse view
+- [x] Add tabs: CATALOG | LIVE FEED | STASH EXPORT
+  - Note: TODO originally said BROWSE | MY LISTINGS | SELL FROM STASH
+  - "MY LISTINGS" tab not yet implemented (would show user's active listings)
+- [x] Fetch real user stash via `fetchStash()` (now via `usePlayer().stashItems`)
+- [x] Fetch real active listings via `MarketService.getActiveListings()`
+- [x] Add "Create Listing" flow from stash (same logic as ItemsPage/StorePage)
+- [x] Integrate `usePlayer()` for live Raider Dollars
+- [x] Removed `// @ts-nocheck` and fixed TypeScript types
+
+## Step 3: Enhance PlayerContext
+
+- [x] Add `stashItems` to context for shared inventory state
+- [x] Fetch stash in `loadData()` via `fetchStash()`
+
+## Step 4: Fix Build Errors (Deploy Readiness)
+
+- [x] Fix CodexPage.tsx missing closing tags (broken JSX)
+- [x] Fix `src/data/items.ts` import path (`./services` → `../services`)
+- [x] Fix `src/metaforge.ts` Next.js-only `next: { revalidate }` fetch option
+- [x] TypeScript compiles clean (`npx tsc --noEmit`)
+
+## Step 5: Pending / Future
+
+- [ ] Add "MY LISTINGS" tab to Trading Hub (filter active listings by current user)
+- [ ] Implement `SECURE_TRADE` buy action in ListingRow
+- [ ] Run full test suite: navigation, catalog browse, listings view, create listing
+- [ ] Run `npm run build` for production verification
+- [ ] Verify all RaidTheory API links return valid data

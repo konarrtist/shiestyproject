@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { fetchStats } from "../lib/api.js"; // Ensure .js extension for resolution
+import { fetchStats, fetchStash } from "../lib/api.js"; // Ensure .js extension for resolution
 
 interface PlayerContextData {
   isLoading: boolean;
@@ -7,6 +7,7 @@ interface PlayerContextData {
   stashValue: number;
   maxYield: number;
   demonStreak: number;
+  stashItems: any[];
   stats: any;
   refresh: () => Promise<void>; // Update to Promise since it's async
 }
@@ -21,6 +22,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     stashValue: 0,
     maxYield: 0,
     demonStreak: 0,
+    stashItems: [],
     stats: null,
     refresh: async () => {}, // Placeholder
   });
@@ -28,7 +30,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const loadData = async () => {
     try {
       console.log("[PlayerContext] Syncing live operative data...");
-      const res = await fetchStats();
+      const [res, stashRes] = await Promise.all([
+        fetchStats(),
+        fetchStash().catch(() => ({ items: [] })),
+      ]);
 
       if (res && !res.error) {
         // Map the real ArcTracker fields to your state
@@ -45,10 +50,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           stashValue: sv,
           maxYield,
           demonStreak: ds,
+          stashItems: stashRes?.items || [],
           stats: res,
         }));
       } else {
-        setData((prev) => ({ ...prev, isLoading: false }));
+        setData((prev) => ({
+          ...prev,
+          isLoading: false,
+          stashItems: stashRes?.items || [],
+        }));
       }
     } catch (err) {
       console.error("[SHiESTY-CONTEXT] Sync Error:", err);

@@ -21,9 +21,9 @@ export async function loadItems() {
 
   try {
     const rawData = await (
-      await import("./services/raidTheoryData")
+      await import("../services/raidTheoryData")
     ).getAllRaidTheoryData();
-    ITEMS_CACHE = rawData || []; // Normalize handles structure
+    ITEMS_CACHE = rawData?.items || []; // Normalize handles structure
     return ITEMS_CACHE;
   } catch (error) {
     console.warn("[Items] RaidTheory load failed, using fallback:", error);

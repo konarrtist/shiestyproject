@@ -5,73 +5,32 @@ import {
   Filter,
   ArrowUpDown,
   Coins,
-  Shield,
   Package,
   AlertTriangle,
   Radio,
   Crosshair,
+  ShoppingCart,
+  ListChecks,
+  Loader2,
+  CheckCircle2,
 } from "lucide-react";
 
-/* ───────────────────────────────────────────
-   RAID THEORY LIVE DATA ENDPOINTS
-   ─────────────────────────────────────────── */
+/* === CUSTOM IMPORTS - Ensure these exist in your folders === */
+import { MarketService } from "../services/marketService";
+import { usePlayer } from "../context/PlayerContext";
+import { RARITY_COLORS } from "../constants";
+
 const RAIDTHEORY_DATA_URL =
-  "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/items/all_items.json";
+  "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/data/items.json";
 
-const getItemIconUrl = (itemID: string) =>
-  `https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/${itemID}.png`;
-
-/* ───────────────────────────────────────────
-   TYPE DEFINITIONS
-   ─────────────────────────────────────────── */
-export interface RaidTheoryItem {
-  id?: string;
-  ItemID?: string;
-  itemID?: string;
-  name?: string;
-  Name?: string;
-  value?: number;
-  Value?: number;
-  vendorCost?: number;
-  VendorCost?: number;
-  type?: string;
-  Type?: string;
-  Category?: string;
-  category?: string;
-  rarity?: string;
-  Rarity?: string;
-  description?: string;
-  Description?: string;
-  weight?: number;
-  Weight?: number;
-  tradeable?: boolean;
-  Tradeable?: boolean;
-}
-
-export interface TradingCardProps {
-  item: RaidTheoryItem;
-  mode?: "have" | "want";
-  listingPrice?: number;
-  quantity?: number;
-  onTrade?: (item: RaidTheoryItem) => void;
-}
-
-/* ───────────────────────────────────────────
-   UTILITY HELPERS
-   ─────────────────────────────────────────── */
-const getId = (item: RaidTheoryItem) =>
-  item.id || item.ItemID || item.itemID || "unknown";
-
-const getName = (item: RaidTheoryItem) =>
-  item.name || item.Name || "Unknown Item";
-
-const getValue = (item: RaidTheoryItem) =>
+/* ==================== HELPERS & STYLING ==================== */
+const getId = (item: any) => item.id || item.ItemID || item.itemID || "unknown";
+const getName = (item: any) => item.name || item.Name || "Unknown Item";
+const getValue = (item: any) =>
   item.vendorCost || item.VendorCost || item.value || item.Value || 0;
-
-const getRarity = (item: RaidTheoryItem) =>
+const getRarity = (item: any) =>
   (item.rarity || item.Rarity || "Common").toLowerCase();
-
-const getType = (item: RaidTheoryItem) =>
+const getType = (item: any) =>
   item.type || item.Type || item.Category || item.category || "Item";
 
 const getRarityColor = (rarity: string) => {
@@ -114,24 +73,31 @@ const getRarityBorderClass = (rarity: string) => {
   }
 };
 
-/* ───────────────────────────────────────────
-   SINGLE TRADING CARD
-   ─────────────────────────────────────────── */
+const getItemIconUrl = (id: string) =>
+  `https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/${id}.png`;
+
+const getStashIconUrl = (item: any) => {
+  if (item.icon && item.icon.startsWith("http")) return item.icon;
+  const name = typeof item.name === "object" ? item.name?.en : item.name;
+  const cleanName = name?.replace(/ /g, "_");
+  return `https://arcraiders.wiki/wiki/Special:FilePath/${cleanName}.png`;
+};
+
+/* ==================== SUB-COMPONENTS ==================== */
+
 export function MarketplaceTradingCard({
   item,
   mode = "have",
   listingPrice,
   quantity = 1,
   onTrade,
-}: TradingCardProps) {
+}: any) {
   const itemId = getId(item);
   const itemName = getName(item);
   const baseValue = getValue(item);
   const rarity = getRarity(item);
   const itemType = getType(item);
   const tradeValue = listingPrice ?? baseValue;
-  const iconUrl = getItemIconUrl(itemId);
-
   const isWant = mode === "want";
 
   return (
@@ -139,450 +105,384 @@ export function MarketplaceTradingCard({
       layout
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95 }}
       whileHover={{ scale: 1.015 }}
-      transition={{ duration: 0.2 }}
-      className={`raider-box relative flex flex-col bg-[#0A0A0C] ${getRarityBorderClass(rarity)} border hover:border-[#39FF14]/70 hover:shadow-[0_0_20px_rgba(57,255,20,0.08)] transition-all group cursor-pointer overflow-hidden`}
-      style={
-        { "--corner-color": getRarityColor(rarity) } as React.CSSProperties
-      }
+      className={`raider-box relative flex flex-col bg-[#0A0A0C] ${getRarityBorderClass(rarity)} border hover:border-[#39FF14]/70 transition-all group cursor-pointer overflow-hidden`}
       onClick={() => onTrade?.(item)}
     >
-      {/* Scanline overlay */}
-      <div className="scanline opacity-5 pointer-events-none" />
-
-      {/* Mode Badge */}
       <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
         <span
-          className={`px-2 py-0.5 text-[8px] font-black uppercase tracking-widest font-data border ${
-            isWant
-              ? "border-[#FF073A]/40 text-[#FF073A] bg-[#FF073A]/10"
-              : "border-[#39FF14]/40 text-[#39FF14] bg-[#39FF14]/10"
-          }`}
+          className={`px-2 py-0.5 text-[8px] font-black uppercase font-data border ${isWant ? "border-[#FF073A]/40 text-[#FF073A] bg-[#FF073A]/10" : "border-[#39FF14]/40 text-[#39FF14] bg-[#39FF14]/10"}`}
         >
           {isWant ? "WANTED" : "AVAILABLE"}
         </span>
-        {quantity > 1 && (
-          <span className="px-1.5 py-0.5 text-[8px] font-black text-black bg-[#FFB800] font-data">
-            x{quantity}
-          </span>
-        )}
       </div>
-
-      {/* Image Container */}
-      <div className="relative w-full aspect-square bg-black border-b border-[#1a1a1a] flex items-center justify-center p-4 overflow-hidden">
-        {/* Tactical grid background */}
+      <div className="relative w-full aspect-square bg-black border-b border-[#1a1a1a] flex items-center justify-center p-4">
         <div
-          className="absolute inset-0 opacity-[0.04]"
+          className="absolute inset-0 opacity-[0.03]"
           style={{
             backgroundImage:
-              "linear-gradient(#39FF14 1px, transparent 1px), linear-gradient(90deg, #39FF14 1px, transparent 1px)",
-            backgroundSize: "20px 20px",
+              "radial-gradient(#39FF14 0.5px, transparent 0.5px)",
+            backgroundSize: "10px 10px",
           }}
         />
-
         <img
-          src={iconUrl}
+          src={getItemIconUrl(itemId)}
           alt={itemName}
-          className="w-full h-full object-contain drop-shadow-[0_0_8px_rgba(57,255,20,0.15)] relative z-10 transition-transform duration-300 group-hover:scale-110"
+          className="w-full h-full object-contain relative z-10 transition-transform group-hover:scale-110"
           onError={(e) => {
-            (e.currentTarget as HTMLImageElement).src =
-              "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' fill='%23333'%3E%3Crect width='64' height='64'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23555' font-size='8' font-family='monospace'%3ENO IMAGE%3C/text%3E%3C/svg%3E";
+            e.currentTarget.src =
+              "https://cdn.metaforge.app/arc-raiders/icons/item-placeholder.webp";
           }}
         />
-
-        {/* Rarity strip at bottom of image */}
         <div
           className="absolute bottom-0 left-0 right-0 h-[2px]"
-          style={{
-            backgroundColor: getRarityColor(rarity),
-            boxShadow: `0 0 8px ${getRarityColor(rarity)}`,
-          }}
+          style={{ backgroundColor: getRarityColor(rarity) }}
         />
       </div>
-
-      {/* Info Section */}
       <div className="p-3 flex flex-col gap-2 flex-1">
-        {/* Item Type */}
         <div className="flex items-center justify-between">
-          <span className="text-[8px] font-data text-[#71717A] uppercase tracking-widest truncate max-w-[70%]">
+          <span className="text-[8px] font-data text-[#71717A] uppercase tracking-widest">
             {itemType}
           </span>
-          <Crosshair className="w-3 h-3 text-[#333] group-hover:text-[#39FF14]/50 transition-colors" />
+          <Crosshair className="w-3 h-3 text-[#333]" />
         </div>
-
-        {/* Item Name */}
-        <h3 className="text-[11px] font-black text-white uppercase tracking-wide leading-tight truncate font-data group-hover:text-[#39FF14] transition-colors">
+        <h3 className="text-[11px] font-black text-white uppercase truncate font-data group-hover:text-[#39FF14] transition-colors">
           {itemName}
         </h3>
-
-        {/* Divider */}
-        <div className="h-px bg-[#1a1a1a] my-1" />
-
-        {/* Trade Value */}
-        <div className="flex items-end justify-between mt-auto">
+        <div className="mt-auto flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="text-[7px] font-data text-[#71717A] uppercase tracking-widest mb-0.5">
-              Trade Value
+            <span className="text-[7px] font-data text-[#71717A] uppercase mb-0.5">
+              EST. VALUE
             </span>
             <span className="text-sm font-black text-[#FFB800] font-data flex items-center gap-1">
-              <Coins className="w-3 h-3 text-[#FFB800]" />
+              <Coins className="w-3 h-3" />
               {tradeValue.toLocaleString()}
-              <span className="text-[8px] text-[#71717A]">$</span>
             </span>
           </div>
-
-          {/* Floor Price indicator */}
-          {listingPrice && listingPrice !== baseValue && baseValue > 0 && (
-            <div className="text-right">
-              <span className="text-[7px] font-data text-[#444] uppercase tracking-widest block">
-                Floor
-              </span>
-              <span
-                className={`text-[9px] font-black font-data ${
-                  listingPrice < baseValue ? "text-[#FF073A]" : "text-[#4caf50]"
-                }`}
-              >
-                {baseValue.toLocaleString()}
-              </span>
-            </div>
-          )}
         </div>
-      </div>
-
-      {/* Bottom action strip */}
-      <div className="px-3 py-2 bg-[#050505] border-t border-[#1a1a1a] flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <Radio className="w-2.5 h-2.5 text-[#39FF14] animate-pulse" />
-          <span className="text-[7px] font-data text-[#39FF14] uppercase tracking-widest">
-            Live
-          </span>
-        </div>
-        <span className="text-[7px] font-data text-[#444] uppercase tracking-widest group-hover:text-[#39FF14] transition-colors">
-          {isWant ? "[ SUBMIT OFFER ]" : "[ SECURE TRADE ]"}
-        </span>
       </div>
     </motion.div>
   );
 }
 
-/* ───────────────────────────────────────────
-   MAIN MARKETPLACE HUB
-   ─────────────────────────────────────────── */
-export default function MarketplaceTradingHub() {
-  const [items, setItems] = useState<RaidTheoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterRarity, setFilterRarity] = useState<string>("all");
-  const [sortMode, setSortMode] = useState<"value-desc" | "value-asc" | "name">(
-    "value-desc",
-  );
-  const [activeMode, setActiveMode] = useState<"all" | "have" | "want">("all");
-
-  /* Fetch live RaidTheory data */
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchItems() {
-      try {
-        setLoading(true);
-        const res = await fetch(RAIDTHEORY_DATA_URL);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-
-        if (cancelled) return;
-
-        // Normalize array or object values
-        const rawItems: RaidTheoryItem[] = Array.isArray(data)
-          ? data
-          : data.items || data.data || Object.values(data);
-
-        // Filter out items without IDs and sort by value descending
-        const validItems = rawItems.filter(
-          (i) => getId(i) && getId(i) !== "unknown",
-        );
-        setItems(validItems);
-        setError(null);
-      } catch (err: any) {
-        console.error("[MarketHub] Failed to fetch RaidTheory items:", err);
-        if (!cancelled) {
-          setError(
-            "UPLINK_FAILURE: Unable to sync with RaidTheory data repository.",
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    fetchItems();
-  }, []);
-
-  /* Derived filtered + sorted items */
-  const displayedItems = useMemo(() => {
-    let result = [...items];
-
-    // Search filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter((i) => getName(i).toLowerCase().includes(q));
-    }
-
-    // Rarity filter
-    if (filterRarity !== "all") {
-      result = result.filter(
-        (i) => getRarity(i) === filterRarity.toLowerCase(),
-      );
-    }
-
-    // Sort
-    switch (sortMode) {
-      case "value-desc":
-        result.sort((a, b) => getValue(b) - getValue(a));
-        break;
-      case "value-asc":
-        result.sort((a, b) => getValue(a) - getValue(b));
-        break;
-      case "name":
-        result.sort((a, b) => getName(a).localeCompare(getName(b)));
-        break;
-    }
-
-    return result;
-  }, [items, searchQuery, filterRarity, sortMode]);
-
-  /* Mock Have/Want assignments for demo purposes */
-  const getItemMode = (
-    item: RaidTheoryItem,
-    index: number,
-  ): "have" | "want" => {
-    // Deterministic pseudo-random based on item name length + index
-    return (itemNameLength(item) + index) % 3 === 0 ? "want" : "have";
-  };
-
-  const itemNameLength = (item: RaidTheoryItem) => getName(item).length;
-
-  const rarityOptions = [
-    "all",
-    "common",
-    "uncommon",
-    "rare",
-    "epic",
-    "legendary",
-    "exotic",
-  ];
-
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center">
-        <div className="w-14 h-14 border-2 border-[#39FF14] border-t-transparent rounded-full animate-spin mb-6" />
-        <p className="text-[#39FF14] text-[10px] font-black uppercase tracking-[0.4em] animate-pulse font-data">
-          Syncing RaidTheory Live Feed...
-        </p>
-        <p className="text-[#444] text-[9px] font-data mt-2 uppercase tracking-widest">
-          {RAIDTHEORY_DATA_URL}
-        </p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4">
-        <div className="w-16 h-16 mb-4 border border-[#FF073A]/30 flex items-center justify-center raider-box">
-          <AlertTriangle className="w-8 h-8 text-[#FF073A]" />
-        </div>
-        <p className="text-[#FF073A] text-[10px] font-black uppercase tracking-[0.3em] mb-2 font-data">
-          UPLINK_FAULT
-        </p>
-        <p className="text-white/60 text-[10px] max-w-sm font-data leading-relaxed">
-          {error}
-        </p>
-        <button
-          onClick={() => window.location.reload()}
-          className="mt-6 px-6 py-2 bg-[#FF073A]/10 border border-[#FF073A]/30 text-[#FF073A] text-[10px] font-black uppercase tracking-widest hover:bg-[#FF073A]/20 transition-colors font-data"
-        >
-          Re-establish Uplink
-        </button>
-      </div>
-    );
-  }
-
+function ListingRow({ order, index }: any) {
+  const itemName = getName(order.item || order);
   return (
-    <div className="space-y-6 max-w-7xl mx-auto px-4 mt-8 pb-12">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#222] pb-6">
+    <motion.div
+      initial={{ opacity: 0, x: -10 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ delay: index * 0.05 }}
+      className="raider-box flex flex-col md:flex-row md:items-center justify-between p-5 bg-[#0A0A0C] border border-[#222] group hover:border-[#39FF14]/30"
+    >
+      <div className="w-full md:w-1/4 flex items-center gap-3 border-r border-[#222] pr-4">
+        <div className="w-10 h-10 bg-[#111] border border-[#333] flex items-center justify-center text-[#39FF14] font-black">
+          {order.sellerName?.charAt(0) || "S"}
+        </div>
         <div>
-          <div className="flex items-center gap-3 mb-1">
-            <h1 className="text-3xl font-black uppercase tracking-widest text-white">
-              Trading Hub
-            </h1>
-            <span className="px-2 py-0.5 bg-[#39FF14]/10 border border-[#39FF14]/30 text-[#39FF14] text-[8px] font-black uppercase tracking-widest font-data">
-              Live
-            </span>
-          </div>
-          <p className="text-[10px] text-[#71717A] font-data uppercase tracking-[0.4em] mt-1">
-            RaidTheory Direct Feed — {items.length.toLocaleString()} Items
-            Indexed
+          <p className="text-xs font-black text-white uppercase">
+            {order.sellerName || "SHiESTY_OP"}
+          </p>
+          <p className="text-[8px] text-[#39FF14] font-data uppercase tracking-tighter">
+            Verified Merchant
           </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-2 bg-[#080808] border border-[#222]">
-            <Coins className="w-3.5 h-3.5 text-[#FFB800]" />
-            <span className="text-[10px] font-black text-[#FFB800] font-data uppercase tracking-widest">
-              Raider Dollars
-            </span>
-            <span className="text-[9px] text-[#71717A] font-data">($)</span>
+      </div>
+      <div className="w-full md:w-2/4 flex items-center justify-between px-8">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 bg-black border border-[#222] p-2">
+            <img
+              src={order.item?.icon || getStashIconUrl(order)}
+              className="w-full h-full object-contain"
+              alt=""
+            />
           </div>
+          <div>
+            <p className="text-[10px] font-black text-white uppercase">
+              {itemName}
+            </p>
+            <p className="text-[8px] text-[#71717A] font-data">
+              QUANTITY: {order.quantity || 1}
+            </p>
+          </div>
+        </div>
+        <div className="text-center">
+          <span className="text-[8px] text-[#FFB800] uppercase block mb-1">
+            Asking Price
+          </span>
+          <span className="text-lg font-black text-[#FFB800] font-data">
+            ${order.price?.toLocaleString() || 0}
+          </span>
         </div>
       </div>
+      <button className="bg-transparent hover:bg-[#39FF14] text-[#39FF14] hover:text-black border border-[#39FF14] px-8 py-3 text-[10px] font-black uppercase transition-all tracking-widest">
+        SECURE_TRADE
+      </button>
+    </motion.div>
+  );
+}
 
-      {/* Control Bar */}
-      <div className="raider-box p-4 bg-[#080808] border border-[#222] flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between">
-        <div className="scanline opacity-[0.03] pointer-events-none" />
+/* ==================== MAIN HUB ==================== */
+export default function MarketplaceTradingHub() {
+  const player = usePlayer();
+  const raiderDollars = player?.raiderDollars || 0;
 
-        {/* Search */}
-        <div className="flex items-center gap-2 w-full lg:w-auto">
-          <Search className="w-4 h-4 text-[#39FF14]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="FILTER_ITEM_IDENTITY..."
-            className="bg-transparent border-b border-[#222] text-[11px] text-white outline-none focus:border-[#39FF14] pb-1 w-full lg:w-64 font-data placeholder:text-[#333]"
-          />
-        </div>
+  const [activeTab, setActiveTab] = useState<"browse" | "listings" | "sell">(
+    "browse",
+  );
+  const [catalogItems, setCatalogItems] = useState<any[]>([]);
+  const [activeListings, setActiveListings] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
-        {/* Filters */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Rarity Filter */}
-          <div className="flex items-center gap-2">
-            <Filter className="w-3 h-3 text-[#71717A]" />
-            <select
-              value={filterRarity}
-              onChange={(e) => setFilterRarity(e.target.value)}
-              className="bg-black border border-[#222] text-[10px] text-white px-3 py-1.5 font-data uppercase tracking-wider outline-none focus:border-[#39FF14] appearance-none cursor-pointer"
-            >
-              {rarityOptions.map((r) => (
-                <option key={r} value={r}>
-                  {r === "all" ? "ALL TIERS" : r.toUpperCase()}
-                </option>
-              ))}
-            </select>
-          </div>
+  const stashItems = player?.stashItems || [];
 
-          {/* Sort */}
-          <button
-            onClick={() =>
-              setSortMode((prev) =>
-                prev === "value-desc"
-                  ? "value-asc"
-                  : prev === "value-asc"
-                    ? "name"
-                    : "value-desc",
-              )
-            }
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-black border border-[#222] text-[10px] text-[#71717A] font-data uppercase tracking-wider hover:border-[#39FF14] hover:text-[#39FF14] transition-colors"
-          >
-            <ArrowUpDown className="w-3 h-3" />
-            {sortMode === "value-desc" && "Value High"}
-            {sortMode === "value-asc" && "Value Low"}
-            {sortMode === "name" && "Name A-Z"}
-          </button>
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterRarity, setFilterRarity] = useState("all");
+  const [selectedStashItem, setSelectedStashItem] = useState<any>(null);
+  const [listingPrice, setListingPrice] = useState("");
 
-          {/* Mode Toggle */}
-          <div className="flex border border-[#222] overflow-hidden">
-            {(["all", "have", "want"] as const).map((m) => (
-              <button
-                key={m}
-                onClick={() => setActiveMode(m)}
-                className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-widest font-data transition-colors ${
-                  activeMode === m
-                    ? m === "want"
-                      ? "bg-[#FF073A]/10 text-[#FF073A] border-[#FF073A]/30"
-                      : m === "have"
-                        ? "bg-[#39FF14]/10 text-[#39FF14] border-[#39FF14]/30"
-                        : "bg-[#111] text-white"
-                    : "text-[#444] hover:text-[#71717A]"
-                }`}
-              >
-                {m === "all" && (
-                  <Package className="w-3 h-3 inline-block mr-1" />
-                )}
-                {m === "have" && (
-                  <Shield className="w-3 h-3 inline-block mr-1" />
-                )}
-                {m === "want" && (
-                  <Crosshair className="w-3 h-3 inline-block mr-1" />
-                )}
-                {m.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
+  useEffect(() => {
+    async function init() {
+      try {
+        const [catRes, listingsRes] = await Promise.all([
+          fetch(RAIDTHEORY_DATA_URL).then((r) => r.json()),
+          MarketService.getActiveListings().catch(() => []),
+        ]);
+        setCatalogItems(catRes || []);
+        setActiveListings(listingsRes || []);
+      } catch (err) {
+        console.error("Link Failure", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    init();
+  }, []);
+
+  const handleCreateListing = async () => {
+    if (!selectedStashItem || !listingPrice) return;
+    try {
+      await MarketService.createListing(
+        selectedStashItem,
+        parseInt(listingPrice),
+      );
+      alert("CONTRACT BROADCAST SUCCESS");
+      setSelectedStashItem(null);
+      setListingPrice("");
+      const updated = await MarketService.getActiveListings();
+      setActiveListings(updated);
+    } catch (e) {
+      alert("UPLINK FAILED");
+    }
+  };
+
+  const filteredCatalog = useMemo(() => {
+    let result = catalogItems.filter((i) =>
+      getName(i).toLowerCase().includes(searchQuery.toLowerCase()),
+    );
+    if (filterRarity !== "all")
+      result = result.filter((i) => getRarity(i) === filterRarity);
+    return result.slice(0, 48);
+  }, [catalogItems, searchQuery, filterRarity]);
+
+  if (loading)
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center bg-black">
+        <Loader2 className="w-12 h-12 text-[#39FF14] animate-spin mb-4" />
+        <p className="text-[#39FF14] text-[10px] font-black uppercase tracking-[0.5em] font-data animate-pulse">
+          Establishing Connection...
+        </p>
       </div>
+    );
 
-      {/* Results Count */}
-      <div className="flex items-center justify-between">
-        <span className="text-[9px] font-data text-[#444] uppercase tracking-widest">
-          Displaying {displayedItems.length.toLocaleString()} of{" "}
-          {items.length.toLocaleString()} Records
-        </span>
-        <div className="flex items-center gap-1.5">
-          <div className="w-1.5 h-1.5 rounded-full bg-[#39FF14] animate-pulse" />
-          <span className="text-[8px] font-data text-[#39FF14] uppercase tracking-widest">
-            Feed Active
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto px-4 mt-8 pb-12 font-data bg-black text-white">
+      {/* HEADER */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#222] pb-6">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-4xl font-black uppercase tracking-tighter">
+              Marketplace
+            </h1>
+            <div className="h-2 w-2 bg-[#39FF14] animate-ping" />
+          </div>
+          <p className="text-[10px] text-[#71717A] uppercase tracking-[0.4em] mt-1">
+            SHiESTY Market Protocol v2.4 // Online
+          </p>
+        </div>
+        <div className="px-5 py-3 bg-[#080808] border border-[#222] flex items-center gap-3">
+          <Coins className="w-4 h-4 text-[#FFB800]" />
+          <span className="text-sm font-black text-[#FFB800] tracking-widest">
+            ${raiderDollars.toLocaleString()} RD
           </span>
         </div>
       </div>
 
-      {/* Grid */}
-      {displayedItems.length === 0 ? (
-        <div className="py-24 text-center border border-dashed border-[#222] bg-[#050505]">
-          <Crosshair className="w-10 h-10 text-[#333] mx-auto mb-4" />
-          <p className="text-[#444] text-[10px] font-black uppercase tracking-[0.3em]">
-            No Matches in Current Sector
-          </p>
-          <p className="text-[#333] text-[9px] font-data mt-2 uppercase">
-            Adjust filter parameters and retry
-          </p>
-        </div>
-      ) : (
-        <motion.div
-          layout
-          className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3"
-        >
-          <AnimatePresence mode="popLayout">
-            {displayedItems.map((item, idx) => {
-              const mode = getItemMode(item, idx);
-              if (activeMode !== "all" && activeMode !== mode) return null;
+      {/* TABS */}
+      <div className="flex gap-1 border-b border-[#222]">
+        {[
+          { key: "browse", label: "CATALOG", icon: Package },
+          { key: "listings", label: "LIVE FEED", icon: ListChecks },
+          { key: "sell", label: "STASH EXPORT", icon: ShoppingCart },
+        ].map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setActiveTab(t.key as any)}
+            className={`px-8 py-4 text-[11px] font-black uppercase tracking-[0.2em] transition-all flex items-center gap-2 border-b-2 ${activeTab === t.key ? "border-[#39FF14] text-[#39FF14] bg-[#39FF14]/5" : "border-transparent text-[#444] hover:text-white"}`}
+          >
+            <t.icon className="w-4 h-4" />
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-              return (
-                <MarketplaceTradingCard
-                  key={getId(item)}
-                  item={item}
-                  mode={mode}
-                  quantity={1 + (idx % 5)}
-                  listingPrice={
-                    getValue(item) + Math.floor(Math.random() * 5000)
-                  }
-                  onTrade={(i) => console.log("[Trade]", getName(i))}
-                />
-              );
-            })}
-          </AnimatePresence>
-        </motion.div>
+      {/* BROWSE */}
+      {activeTab === "browse" && (
+        <div className="space-y-6">
+          <div className="raider-box p-4 bg-[#080808] border border-[#222] flex flex-col lg:flex-row gap-6">
+            <div className="flex items-center gap-3 flex-1">
+              <Search className="w-4 h-4 text-[#39FF14]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="FILTER_ITEM_IDENTITY..."
+                className="bg-transparent border-b border-[#222] text-[11px] text-white outline-none focus:border-[#39FF14] pb-1 w-full"
+              />
+            </div>
+            <select
+              value={filterRarity}
+              onChange={(e) => setFilterRarity(e.target.value)}
+              className="bg-black border border-[#222] text-[10px] text-white px-4 py-2 uppercase outline-none focus:border-[#39FF14]"
+            >
+              {[
+                "all",
+                "common",
+                "uncommon",
+                "rare",
+                "epic",
+                "legendary",
+                "exotic",
+              ].map((r) => (
+                <option key={r} value={r}>
+                  {r.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {filteredCatalog.map((item, idx) => (
+              <MarketplaceTradingCard key={idx} item={item} />
+            ))}
+          </div>
+        </div>
       )}
 
-      {/* Footer Terminal Line */}
-      <div className="border-t border-[#1a1a1a] pt-4 mt-8">
-        <p className="text-[8px] font-data text-[#222] uppercase tracking-[0.3em] text-center">
-          SHiESTY MARKETPLACE v2.4 // RAID THEORY DATA INTEGRATION // ALL PRICES
-          IN RAIDER DOLLARS ($)
-        </p>
-      </div>
+      {/* LIVE LISTINGS */}
+      {activeTab === "listings" && (
+        <div className="space-y-4">
+          {activeListings.length > 0 ? (
+            activeListings.map((order, idx) => (
+              <ListingRow key={idx} order={order} index={idx} />
+            ))
+          ) : (
+            <div className="py-24 text-center border border-dashed border-[#222]">
+              <Radio className="w-8 h-8 text-[#1a1a1a] mx-auto mb-4" />
+              <p className="text-[#444] text-[10px] font-black uppercase tracking-widest">
+                No active transmissions in sector
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SELL FROM STASH */}
+      {activeTab === "sell" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="flex items-center justify-between px-2">
+              <span className="text-[10px] text-[#39FF14] font-black uppercase tracking-widest flex items-center gap-2">
+                <div className="w-1.5 h-1.5 bg-[#39FF14] rounded-full animate-pulse" />{" "}
+                Local Assets
+              </span>
+              <span className="text-[10px] text-[#444] font-data">
+                {stashItems.length} Items Indexed
+              </span>
+            </div>
+            <div className="grid grid-cols-3 md:grid-cols-5 gap-3 overflow-y-auto max-h-[600px] p-3 bg-[#050505] border border-[#1a1a1a] raider-box">
+              {stashItems.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => setSelectedStashItem(item)}
+                  className={`raider-box p-4 bg-[#0A0A0C] border cursor-pointer transition-all ${selectedStashItem?.id === item.id ? "border-[#39FF14] bg-[#39FF14]/5" : "border-[#222] hover:border-[#444]"}`}
+                >
+                  <div className="relative aspect-square mb-3">
+                    <img
+                      src={getStashIconUrl(item)}
+                      className="w-full h-full object-contain"
+                      alt=""
+                    />
+                    <span className="absolute -top-1 -right-1 bg-[#39FF14] text-black text-[8px] font-black px-1">
+                      x{item.quantity}
+                    </span>
+                  </div>
+                  <p className="text-[9px] text-white font-black truncate uppercase">
+                    {item.name}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#080808] border border-[#222] p-8 h-fit sticky top-4 raider-box">
+            <h2 className="text-[#39FF14] font-black text-xs uppercase mb-8 flex items-center gap-3">
+              <Radio className="w-4 h-4 animate-pulse" /> Trade Terminal
+            </h2>
+            {selectedStashItem ? (
+              <div className="space-y-6">
+                <div className="p-4 bg-black border border-[#222]">
+                  <p className="text-[8px] text-[#71717A] uppercase mb-1">
+                    Target Asset
+                  </p>
+                  <p className="text-white text-[11px] font-black uppercase">
+                    {selectedStashItem.name}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[8px] text-[#71717A] uppercase font-data">
+                    Credit Value (RD)
+                  </label>
+                  <input
+                    type="number"
+                    value={listingPrice}
+                    onChange={(e) => setListingPrice(e.target.value)}
+                    placeholder="000,000"
+                    className="w-full bg-black border border-[#222] p-4 text-sm text-[#FFB800] font-data outline-none focus:border-[#39FF14]"
+                  />
+                </div>
+                <button
+                  onClick={handleCreateListing}
+                  className="w-full bg-[#39FF14] text-black font-black py-5 text-[10px] uppercase tracking-[0.3em] shadow-[0_0_20px_rgba(57,255,20,0.2)]"
+                >
+                  INITIALIZE CONTRACT
+                </button>
+                <button
+                  onClick={() => setSelectedStashItem(null)}
+                  className="w-full text-[#444] hover:text-white text-[8px] font-black uppercase"
+                >
+                  Cancel Selection
+                </button>
+              </div>
+            ) : (
+              <div className="py-24 text-center border border-dashed border-[#222]">
+                <Package className="w-8 h-8 text-[#111] mx-auto mb-4" />
+                <p className="text-[#333] text-[9px] font-black uppercase tracking-widest font-data">
+                  Awaiting Selection Signal...
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
